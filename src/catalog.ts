@@ -1,13 +1,34 @@
 export interface Star {
   id: string;
   name?: string;
-  ra: number;   // Hours
-  dec: number;  // Degrees
-  mag: number;  // Apparent magnitude
+  ra: number;
+  dec: number;
+  mag: number;
   color: string;
 }
 
-// Brightest stars & major constellation asterism vertices
+export interface DeepSkyObject {
+  id: string;
+  name: string;
+  commonName: string;
+  type: 'Galaxy' | 'Nebula' | 'Open Cluster' | 'Globular Cluster' | 'Supernova Remnant';
+  ra: number;
+  dec: number;
+  mag: number;
+  sizeArcmin: number;
+  description: string;
+}
+
+export interface MeteorShower {
+  name: string;
+  peakMonth: number; // 1-12
+  peakDay: number;
+  zhr: number;       // Zenithal Hourly Rate
+  ra: number;        // Radiant RA (hours)
+  dec: number;       // Radiant Dec (degrees)
+  parentBody: string;
+}
+
 export const NAMED_STARS: Star[] = [
   { id: 'sirius', name: 'Sirius', ra: 6.7525, dec: -16.7161, mag: -1.46, color: '#dbeafe' },
   { id: 'canopus', name: 'Canopus', ra: 6.3992, dec: -52.6956, mag: -0.74, color: '#fef9c3' },
@@ -50,8 +71,29 @@ export const NAMED_STARS: Star[] = [
   { id: 'albireo', name: 'Albireo', ra: 19.5120, dec: 27.9597, mag: 3.08, color: '#fde68a' }
 ];
 
+export const DEEP_SKY_OBJECTS: DeepSkyObject[] = [
+  { id: 'M31', name: 'M31', commonName: 'Andromeda Galaxy', type: 'Galaxy', ra: 0.7123, dec: 41.2689, mag: 3.4, sizeArcmin: 178, description: 'Closest major spiral galaxy to the Milky Way (2.5M light-years away)' },
+  { id: 'M42', name: 'M42', commonName: 'Orion Nebula', type: 'Nebula', ra: 5.5881, dec: -5.3911, mag: 4.0, sizeArcmin: 85, description: 'Stellar nursery where thousands of new stars are forming' },
+  { id: 'M45', name: 'M45', commonName: 'Pleiades (Seven Sisters)', type: 'Open Cluster', ra: 3.7833, dec: 24.1167, mag: 1.6, sizeArcmin: 110, description: 'Bright cluster of hot blue young stars in Taurus' },
+  { id: 'M13', name: 'M13', commonName: 'Hercules Globular Cluster', type: 'Globular Cluster', ra: 16.6949, dec: 36.4613, mag: 5.8, sizeArcmin: 20, description: 'Dense ball of ~300,000 ancient stars' },
+  { id: 'M57', name: 'M57', commonName: 'Ring Nebula', type: 'Nebula', ra: 18.8931, dec: 33.0292, mag: 8.8, sizeArcmin: 2.5, description: 'Glowing shell of gas shed by a dying Sun-like star' },
+  { id: 'M1', name: 'M1', commonName: 'Crab Nebula', type: 'Supernova Remnant', ra: 5.5755, dec: 22.0145, mag: 8.4, sizeArcmin: 6, description: 'Remnant of a supernova observed on Earth in 1054 AD' },
+  { id: 'M8', name: 'M8', commonName: 'Lagoon Nebula', type: 'Nebula', ra: 18.0633, dec: -24.3867, mag: 6.0, sizeArcmin: 90, description: 'Giant interstellar cloud in Sagittarius' },
+  { id: 'M51', name: 'M51', commonName: 'Whirlpool Galaxy', type: 'Galaxy', ra: 13.4979, dec: 47.1952, mag: 8.4, sizeArcmin: 11, description: 'Classic face-on spiral galaxy interacting with a smaller companion' },
+  { id: 'M44', name: 'M44', commonName: 'Beehive Cluster', type: 'Open Cluster', ra: 8.6733, dec: 19.6667, mag: 3.7, sizeArcmin: 95, description: 'Nearby open star cluster in Cancer visible to the naked eye' }
+];
+
+export const METEOR_SHOWERS: MeteorShower[] = [
+  { name: 'Quadrantids', peakMonth: 1, peakDay: 3, zhr: 110, ra: 15.3, dec: 49.0, parentBody: 'Asteroid 2003 EH1' },
+  { name: 'Lyrids', peakMonth: 4, peakDay: 22, zhr: 18, ra: 18.1, dec: 34.0, parentBody: 'Comet C/1861 G1 Thatcher' },
+  { name: 'Eta Aquariids', peakMonth: 5, peakDay: 6, zhr: 50, ra: 22.5, dec: -1.0, parentBody: 'Comet 1P/Halley' },
+  { name: 'Perseids', peakMonth: 8, peakDay: 12, zhr: 100, ra: 3.2, dec: 58.0, parentBody: 'Comet 109P/Swift-Tuttle' },
+  { name: 'Orionids', peakMonth: 10, peakDay: 21, zhr: 20, ra: 6.3, dec: 16.0, parentBody: 'Comet 1P/Halley' },
+  { name: 'Leonids', peakMonth: 11, peakDay: 17, zhr: 15, ra: 10.1, dec: 22.0, parentBody: 'Comet 55P/Tempel-Tuttle' },
+  { name: 'Geminids', peakMonth: 12, peakDay: 14, zhr: 150, ra: 7.5, dec: 33.0, parentBody: 'Asteroid 3200 Phaethon' }
+];
+
 export const CONSTELLATION_LINES: [string, string][] = [
-  // Orion
   ['betelgeuse', 'bellatrix'],
   ['betelgeuse', 'alnitak'],
   ['bellatrix', 'mintaka'],
@@ -60,7 +102,6 @@ export const CONSTELLATION_LINES: [string, string][] = [
   ['mintaka', 'rigel'],
   ['alnitak', 'saiph'],
   ['rigel', 'saiph'],
-  // Ursa Major (Big Dipper)
   ['dubhe', 'merak'],
   ['merak', 'phecda'],
   ['phecda', 'megrez'],
@@ -68,17 +109,14 @@ export const CONSTELLATION_LINES: [string, string][] = [
   ['megrez', 'alioth'],
   ['alioth', 'mizar'],
   ['mizar', 'alkaid'],
-  // Cassiopeia
   ['caph', 'schedar'],
   ['schedar', 'gamma_cas'],
   ['gamma_cas', 'ruchbah'],
   ['ruchbah', 'segin'],
-  // Cygnus (Northern Cross)
   ['deneb', 'sadr'],
   ['sadr', 'albireo'],
   ['delta_cyg', 'sadr'],
   ['sadr', 'gienah_cyg'],
-  // Winter Triangle & Summer Triangle
   ['sirius', 'betelgeuse'],
   ['betelgeuse', 'procyon'],
   ['procyon', 'sirius'],
@@ -87,8 +125,7 @@ export const CONSTELLATION_LINES: [string, string][] = [
   ['altair', 'vega']
 ];
 
-// Deterministic procedural starfield so the sky looks rich without massive JSON downloads
-export function generateBackgroundStars(count = 1800): Star[] {
+export function generateBackgroundStars(count = 3500): Star[] {
   const stars: Star[] = [];
   let seed = 421337;
   const rand = () => {
@@ -101,7 +138,7 @@ export function generateBackgroundStars(count = 1800): Star[] {
   for (let i = 0; i < count; i++) {
     const ra = rand() * 24;
     const dec = (Math.asin(2 * rand() - 1) * 180) / Math.PI;
-    const mag = 2.6 + Math.pow(rand(), 0.55) * 3.4;
+    const mag = 2.6 + Math.pow(rand(), 0.55) * 4.4;
     const color = palette[Math.floor(rand() * palette.length)];
     stars.push({ id: `bg_${i}`, ra, dec, mag, color });
   }
