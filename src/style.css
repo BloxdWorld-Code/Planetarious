@@ -117,3 +117,14 @@ input[type="number"] {
   color: #93c5fd;
   margin-left: 6px;
 }
+#fov-badge {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #a5f3fc;
+  background: rgba(10, 16, 28, 0.8);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  padding: 6px 10px;
+  border-radius: 8px;
+  backdrop-filter: blur(8px);
+}
