@@ -8,18 +8,23 @@
   <body>
     <canvas id="sky"></canvas>
 
-    <div id="hud-top">
+        <div id="hud-top">
       <div class="brand">PLANETARIOUS</div>
+      <div id="fov-badge">FOV 60.0°</div>
       <div id="object-info">Click any star or planet to inspect</div>
     </div>
 
     <div id="hud-bottom">
       <div class="control-group">
+        <button id="btn-zoom-in" title="Zoom In">+</button>
+        <button id="btn-zoom-out" title="Zoom Out">−</button>
+        <button id="btn-zoom-reset" title="Reset View">1x</button>
         <button id="btn-grid" class="active">Az/Alt Grid</button>
         <button id="btn-constellations" class="active">Constellations</button>
         <button id="btn-labels" class="active">Labels</button>
         <button id="btn-atmosphere" class="active">Atmosphere</button>
       </div>
+
 
       <div class="control-group">
         <button id="btn-rewind">&lt;&lt;</button>
