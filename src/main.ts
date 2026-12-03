@@ -26,10 +26,14 @@ interface HitTarget {
   y: number;
 }
 
+const MIN_SCALE = 180;
+const MAX_SCALE = 25000;
+const DEFAULT_SCALE = 420;
+
 const state = {
   centerAz: 180,
   centerAlt: 35,
-  fovScale: 420,
+  fovScale: DEFAULT_SCALE,
   lat: 53.2,
   lon: -105.7,
   simTime: Date.now(),
@@ -42,7 +46,7 @@ const state = {
   selectedName: ''
 };
 
-const bgStars = generateBackgroundStars(1800);
+const bgStars = generateBackgroundStars(4500);
 const allStars: Star[] = [...NAMED_STARS, ...bgStars];
 let hitTargets: HitTarget[] = [];
 
@@ -54,42 +58,91 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-let dragging = false;
+
+function applyZoom(factor: number) {
+  state.fovScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, state.fovScale * factor));
+}
+
+function bindHoldZoom(id: string, factorPerFrame: number) {
+  const btn = document.getElementById(id)!;
+  let rafId = 0;
+  const step = () => {
+    applyZoom(factorPerFrame);
+    rafId = requestAnimationFrame(step);
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    step();
+  });
+  const stop = () => cancelAnimationFrame(rafId);
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointerleave', stop);
+  btn.addEventListener('pointercancel', stop);
+}
+
+bindHoldZoom('btn-zoom-in', 1.035);
+bindHoldZoom('btn-zoom-out', 0.966);
+
+document.getElementById('btn-zoom-reset')!.addEventListener('click', () => {
+  state.fovScale = DEFAULT_SCALE;
+});
+
+const activePointers = new Map<number, { x: number; y: number }>();
 let dragMoved = false;
-let lastX = 0;
-let lastY = 0;
+let lastPinchDist = 0;
 
 canvas.addEventListener('pointerdown', (e) => {
-  dragging = true;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   dragMoved = false;
-  lastX = e.clientX;
-  lastY = e.clientY;
+  if (activePointers.size === 2) {
+    const pts = Array.from(activePointers.values());
+    lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  const dx = e.clientX - lastX;
-  const dy = e.clientY - lastY;
-  if (Math.hypot(dx, dy) > 3) dragMoved = true;
-  lastX = e.clientX;
-  lastY = e.clientY;
+  if (!activePointers.has(e.pointerId)) return;
+  const prev = activePointers.get(e.pointerId)!;
+  const curr = { x: e.clientX, y: e.clientY };
 
-  const sensitivity = 110 / state.fovScale;
-  state.centerAz = (state.centerAz - dx * sensitivity + 360) % 360;
-  state.centerAlt = Math.max(-85, Math.min(89, state.centerAlt + dy * sensitivity));
+  if (activePointers.size === 1) {
+    const dx = curr.x - prev.x;
+    const dy = curr.y - prev.y;
+    if (Math.hypot(dx, dy) > 3) dragMoved = true;
+
+    const sensitivity = 110 / state.fovScale;
+    state.centerAz = (state.centerAz - dx * sensitivity + 360) % 360;
+    state.centerAlt = Math.max(-85, Math.min(89, state.centerAlt + dy * sensitivity));
+  } else if (activePointers.size === 2) {
+    dragMoved = true;
+    activePointers.set(e.pointerId, curr);
+    const pts = Array.from(activePointers.values());
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (lastPinchDist > 0 && dist > 0) {
+      applyZoom(dist / lastPinchDist);
+    }
+    lastPinchDist = dist;
+  }
+
+  activePointers.set(e.pointerId, curr);
 });
 
 window.addEventListener('pointerup', (e) => {
-  if (dragging && !dragMoved) {
+  if (activePointers.has(e.pointerId) && activePointers.size === 1 && !dragMoved) {
     handleSelect(e.clientX, e.clientY);
   }
-  dragging = false;
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) lastPinchDist = 0;
+});
+
+window.addEventListener('pointercancel', (e) => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) lastPinchDist = 0;
 });
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
-  state.fovScale = Math.max(180, Math.min(2600, state.fovScale * zoomFactor));
+  applyZoom(e.deltaY < 0 ? 1.15 : 0.87);
 }, { passive: false });
 
 function handleSelect(px: number, py: number) {
@@ -167,8 +220,10 @@ document.getElementById('btn-gps')!.addEventListener('click', () => {
     inputLon.value = String(state.lon);
   });
 });
+
 let lastFrame = performance.now();
 const clockEl = document.getElementById('clock-display')!;
+const fovBadgeEl = document.getElementById('fov-badge')!;
 
 function render(now: number) {
   const dt = (now - lastFrame) / 1000;
@@ -183,6 +238,11 @@ function render(now: number) {
 
   const w = window.innerWidth;
   const h = window.innerHeight;
+  const zoomRatio = state.fovScale / DEFAULT_SCALE;
+
+  const fovDeg = 2 * Math.atan(h / (2 * state.fovScale)) * (180 / Math.PI);
+  fovBadgeEl.textContent = fovDeg >= 10 ? `FOV ${fovDeg.toFixed(1)}°` : `FOV ${fovDeg.toFixed(2)}°`;
+
   const jd = toJulianDate(currentDate);
   const lst = getLocalSiderealTime(jd, state.lon);
   const bodies = getSolarSystemBodies(jd);
@@ -213,12 +273,14 @@ function render(now: number) {
   if (state.showGrid) {
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 1;
-    for (let alt = 0; alt <= 80; alt += 20) {
+    const gridStep = fovDeg < 15 ? 2 : fovDeg < 35 ? 5 : 20;
+
+    for (let alt = 0; alt <= 88; alt += gridStep) {
       ctx.beginPath();
       let started = false;
-      for (let az = 0; az <= 360; az += 5) {
+      for (let az = 0; az <= 360; az += 2) {
         const p = projectSky(az, alt, state.centerAz, state.centerAlt, state.fovScale, w, h);
-        if (p.visible) {
+        if (p.visible && p.x > -200 && p.x < w + 200 && p.y > -200 && p.y < h + 200) {
           if (!started) {
             ctx.moveTo(p.x, p.y);
             started = true;
@@ -232,12 +294,13 @@ function render(now: number) {
       ctx.stroke();
     }
 
-    for (let az = 0; az < 360; az += 30) {
+    const azStep = fovDeg < 15 ? 5 : fovDeg < 35 ? 10 : 30;
+    for (let az = 0; az < 360; az += azStep) {
       ctx.beginPath();
       let started = false;
-      for (let alt = 0; alt <= 90; alt += 5) {
+      for (let alt = 0; alt <= 90; alt += 2) {
         const p = projectSky(az, alt, state.centerAz, state.centerAlt, state.fovScale, w, h);
-        if (p.visible) {
+        if (p.visible && p.x > -200 && p.x < w + 200 && p.y > -200 && p.y < h + 200) {
           if (!started) {
             ctx.moveTo(p.x, p.y);
             started = true;
@@ -252,11 +315,17 @@ function render(now: number) {
     }
   }
 
+  const magLimit = 4.6 + Math.log2(Math.max(1, zoomRatio)) * 0.65;
+  const labelMagLimit = 2.3 + Math.log2(Math.max(1, zoomRatio)) * 0.75;
+  const starSizeBoost = 1 + Math.log2(Math.max(1, zoomRatio)) * 0.22;
+
   const projectedNamed = new Map<string, { x: number; y: number; alt: number; az: number; star: Star }>();
   hitTargets = [];
   const starAlpha = Math.max(0.15, 1 - dayFactor * 0.85);
 
   for (const star of allStars) {
+    if (!star.name && star.mag > magLimit) continue;
+
     const hz = raDecToAltAz(star.ra, star.dec, state.lat, lst);
     const p = projectSky(hz.az, hz.alt, state.centerAz, state.centerAlt, state.fovScale, w, h);
     if (!p.visible) continue;
@@ -274,17 +343,18 @@ function render(now: number) {
       });
     }
 
+    if (p.x < -50 || p.x > w + 50 || p.y < -50 || p.y > h + 50) continue;
     if (hz.alt < -2 && state.showAtmosphere) continue;
 
-    const r = Math.max(0.65, (5.2 - star.mag) * 0.62);
+    const r = Math.max(0.7, (5.4 - star.mag) * 0.58 * starSizeBoost);
     ctx.globalAlpha = starAlpha;
     ctx.fillStyle = star.color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
 
-    if (star.name && state.showLabels && star.mag < 2.3) {
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.82)';
+    if (star.name && state.showLabels && star.mag < labelMagLimit) {
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.88)';
       ctx.font = '11px system-ui, sans-serif';
       ctx.fillText(star.name, p.x + r + 4, p.y + 3);
     }
@@ -306,6 +376,8 @@ function render(now: number) {
     }
   }
 
+  const bodyScale = Math.min(4.5, 1 + Math.log2(Math.max(1, zoomRatio)) * 0.55);
+
   for (const body of bodies) {
     const hz = raDecToAltAz(body.ra, body.dec, state.lat, lst);
     const p = projectSky(hz.az, hz.alt, state.centerAz, state.centerAlt, state.fovScale, w, h);
@@ -323,15 +395,24 @@ function render(now: number) {
 
     if (hz.alt < -2 && state.showAtmosphere) continue;
 
+    const radius = body.radiusPx * bodyScale;
     ctx.fillStyle = body.color;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, body.radiusPx, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
     ctx.fill();
+
+    if (body.name === 'Saturn' && zoomRatio > 1.8) {
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.75)';
+      ctx.lineWidth = Math.max(1.2, radius * 0.22);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, radius * 2.2, radius * 0.75, -0.35, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     if (state.showLabels) {
       ctx.fillStyle = '#fde68a';
       ctx.font = '600 12px system-ui, sans-serif';
-      ctx.fillText(body.name, p.x + body.radiusPx + 5, p.y + 4);
+      ctx.fillText(body.name, p.x + radius + 6, p.y + 4);
     }
   }
 
@@ -339,7 +420,7 @@ function render(now: number) {
     ctx.fillStyle = '#050b14';
     ctx.beginPath();
     let firstPoint: { x: number; y: number } | null = null;
-    for (let az = 0; az <= 360; az += 3) {
+    for (let az = 0; az <= 360; az += 2) {
       const p = projectSky(az, 0, state.centerAz, state.centerAlt, state.fovScale, w, h);
       if (p.visible) {
         if (!firstPoint) {
@@ -361,7 +442,7 @@ function render(now: number) {
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     let started = false;
-    for (let az = 0; az <= 360; az += 3) {
+    for (let az = 0; az <= 360; az += 2) {
       const p = projectSky(az, 0, state.centerAz, state.centerAlt, state.fovScale, w, h);
       if (p.visible) {
         if (!started) {
@@ -392,7 +473,7 @@ function render(now: number) {
   ctx.font = '700 13px system-ui, sans-serif';
   for (const c of cardinals) {
     const p = projectSky(c.az, 1.5, state.centerAz, state.centerAlt, state.fovScale, w, h);
-    if (p.visible) {
+    if (p.visible && p.x > -50 && p.x < w + 50 && p.y > -50 && p.y < h + 50) {
       ctx.fillText(c.label, p.x - 6, p.y);
     }
   }
@@ -403,7 +484,7 @@ function render(now: number) {
       ctx.strokeStyle = '#f43f5e';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(sel.x, sel.y, 13, 0, Math.PI * 2);
+      ctx.arc(sel.x, sel.y, 14, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
