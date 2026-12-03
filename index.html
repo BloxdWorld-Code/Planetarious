@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Planetarious — Open Web Planetarium</title>
+  </head>
+  <body>
+    <canvas id="sky"></canvas>
+
+    <div id="hud-top">
+      <div class="brand">PLANETARIOUS</div>
+      <div id="object-info">Click any star or planet to inspect</div>
+    </div>
+
+    <div id="hud-bottom">
+      <div class="control-group">
+        <button id="btn-grid" class="active">Az/Alt Grid</button>
+        <button id="btn-constellations" class="active">Constellations</button>
+        <button id="btn-labels" class="active">Labels</button>
+        <button id="btn-atmosphere" class="active">Atmosphere</button>
+      </div>
+
+      <div class="control-group">
+        <button id="btn-rewind">&lt;&lt;</button>
+        <button id="btn-play">Pause</button>
+        <button id="btn-forward">&gt;&gt;</button>
+        <button id="btn-now">Now</button>
+        <span id="clock-display"></span>
+      </div>
+
+      <div class="control-group">
+        <label>Lat <input id="input-lat" type="number" step="0.1" value="53.2" /></label>
+        <label>Lon <input id="input-lon" type="number" step="0.1" value="-105.7" /></label>
+        <button id="btn-gps">GPS</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
