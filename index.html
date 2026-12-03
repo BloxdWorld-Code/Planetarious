@@ -3,28 +3,53 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Planetarious — Open Web Planetarium</title>
+    <title>Planetarious — Interactive Classroom Planetarium</title>
   </head>
   <body>
     <canvas id="sky"></canvas>
 
-        <div id="hud-top">
-      <div class="brand">PLANETARIOUS</div>
-      <div id="fov-badge">FOV 60.0°</div>
-      <div id="object-info">Click any star or planet to inspect</div>
+    <!-- Top HUD -->
+    <div id="hud-top">
+      <div class="top-left">
+        <div class="brand">PLANETARIOUS</div>
+        <div id="compass-badge">🧭 S (180°) • Alt 35°</div>
+        <div id="fov-badge">FOV 60.0°</div>
+        <div id="twilight-badge">🌌 Astronomical Night</div>
+      </div>
+
+      <div class="top-center">
+        <div class="search-wrap">
+          <input id="search-input" type="text" placeholder="🔎 Search star, planet, M42, Orion..." autocomplete="off" />
+          <div id="search-results" class="hidden"></div>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <button id="btn-shot" title="Save Sky Screenshot">📸 Snapshot</button>
+        <button id="btn-share" title="Copy Shareable Sky Link">🔗 Share</button>
+      </div>
     </div>
 
+    <!-- Inspector & Side Panels -->
+    <div id="info-card">
+      <div id="object-info">Click any star, planet, or deep-sky object to inspect</div>
+      <div id="moon-panel">🌙 Moon: Loading...</div>
+      <div id="meteor-panel">🌠 Meteor Showers: Loading...</div>
+    </div>
+
+    <!-- Bottom HUD -->
     <div id="hud-bottom">
       <div class="control-group">
         <button id="btn-zoom-in" title="Zoom In">+</button>
         <button id="btn-zoom-out" title="Zoom Out">−</button>
         <button id="btn-zoom-reset" title="Reset View">1x</button>
-        <button id="btn-grid" class="active">Az/Alt Grid</button>
-        <button id="btn-constellations" class="active">Constellations</button>
+        <button id="btn-zenith" title="Look Straight Up">⬆ Zenith</button>
+        <button id="btn-grid" class="active">Grid</button>
+        <button id="btn-constellations" class="active">Lines</button>
+        <button id="btn-dso" class="active">Deep-Sky</button>
         <button id="btn-labels" class="active">Labels</button>
         <button id="btn-atmosphere" class="active">Atmosphere</button>
       </div>
-
 
       <div class="control-group">
         <button id="btn-rewind">&lt;&lt;</button>
@@ -35,6 +60,17 @@
       </div>
 
       <div class="control-group">
+        <select id="preset-locations" title="Observational Locations">
+          <option value="">🌍 Preset Locations...</option>
+          <option value="53.20,-105.75">Prince Albert, Canada</option>
+          <option value="19.82,-155.47">Mauna Kea Observatory, Hawaii</option>
+          <option value="-24.63,-70.40">Atacama Desert (Paranal), Chile</option>
+          <option value="51.48,0.00">Royal Observatory Greenwich, UK</option>
+          <option value="35.68,139.69">Tokyo, Japan</option>
+          <option value="-33.87,151.21">Sydney, Australia</option>
+          <option value="64.15,-21.94">Reykjavik, Iceland</option>
+          <option value="-90.00,0.00">Amundsen-Scott South Pole</option>
+        </select>
         <label>Lat <input id="input-lat" type="number" step="0.1" value="53.2" /></label>
         <label>Lon <input id="input-lon" type="number" step="0.1" value="-105.7" /></label>
         <button id="btn-gps">GPS</button>
