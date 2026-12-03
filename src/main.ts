@@ -1,14 +1,19 @@
 import './style.css';
 import {
+  getCompassDirection,
   getLocalSiderealTime,
+  getMoonPhase,
   getSolarSystemBodies,
+  getTwilightStage,
   projectSky,
   raDecToAltAz,
   toJulianDate
 } from './astro';
 import {
   CONSTELLATION_LINES,
+  DEEP_SKY_OBJECTS,
   generateBackgroundStars,
+  METEOR_SHOWERS,
   NAMED_STARS,
   Star
 } from './catalog';
@@ -24,29 +29,33 @@ interface HitTarget {
   alt: number;
   x: number;
   y: number;
+  details?: string;
 }
 
 const MIN_SCALE = 180;
 const MAX_SCALE = 25000;
 const DEFAULT_SCALE = 420;
 
+const params = new URLSearchParams(window.location.search);
+
 const state = {
-  centerAz: 180,
-  centerAlt: 35,
-  fovScale: DEFAULT_SCALE,
-  lat: 53.2,
-  lon: -105.7,
-  simTime: Date.now(),
+  centerAz: Number(params.get('az')) || 180,
+  centerAlt: Number(params.get('alt')) || 35,
+  fovScale: Number(params.get('scale')) || DEFAULT_SCALE,
+  lat: params.has('lat') ? Number(params.get('lat')) : 53.2,
+  lon: params.has('lon') ? Number(params.get('lon')) : -105.7,
+  simTime: params.has('t') ? Number(params.get('t')) : Date.now(),
   timeSpeed: 1,
   paused: false,
   showGrid: true,
   showConstellations: true,
+  showDso: true,
   showLabels: true,
   showAtmosphere: true,
   selectedName: ''
 };
 
-const bgStars = generateBackgroundStars(4500);
+const bgStars = generateBackgroundStars(3500);
 const allStars: Star[] = [...NAMED_STARS, ...bgStars];
 let hitTargets: HitTarget[] = [];
 
@@ -58,7 +67,6 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-
 function applyZoom(factor: number) {
   state.fovScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, state.fovScale * factor));
 }
@@ -85,6 +93,10 @@ bindHoldZoom('btn-zoom-out', 0.966);
 
 document.getElementById('btn-zoom-reset')!.addEventListener('click', () => {
   state.fovScale = DEFAULT_SCALE;
+});
+
+document.getElementById('btn-zenith')!.addEventListener('click', () => {
+  state.centerAlt = 88;
 });
 
 const activePointers = new Map<number, { x: number; y: number }>();
@@ -147,7 +159,7 @@ canvas.addEventListener('wheel', (e) => {
 
 function handleSelect(px: number, py: number) {
   let closest: HitTarget | null = null;
-  let minDist = 18;
+  let minDist = 20;
   for (const t of hitTargets) {
     const d = Math.hypot(t.x - px, t.y - py);
     if (d < minDist) {
@@ -158,14 +170,113 @@ function handleSelect(px: number, py: number) {
   const info = document.getElementById('object-info')!;
   if (closest) {
     state.selectedName = closest.name;
-    info.textContent = `${closest.name} (${closest.type}) • Mag ${closest.mag.toFixed(2)} • Az ${closest.az.toFixed(1)}° Alt ${closest.alt.toFixed(1)}°`;
+    info.innerHTML = `<strong>${closest.name}</strong> (${closest.type}) • Mag ${closest.mag.toFixed(1)}<br>Az ${closest.az.toFixed(1)}° (${getCompassDirection(closest.az)}) • Alt ${closest.alt.toFixed(1)}°${closest.details ? `<br><span style="color:#94a3b8">${closest.details}</span>` : ''}`;
   } else {
     state.selectedName = '';
-    info.textContent = 'Click any star or planet to inspect';
+    info.textContent = 'Click any star, planet, or deep-sky object to inspect';
   }
 }
+// Search & Jump to Object
+const searchInput = document.getElementById('search-input') as HTMLInputElement;
+const searchResults = document.getElementById('search-results')!;
 
-function bindToggle(id: string, key: 'showGrid' | 'showConstellations' | 'showLabels' | 'showAtmosphere') {
+interface SearchEntry {
+  name: string;
+  label: string;
+  ra?: number;
+  dec?: number;
+  isBody?: boolean;
+  zoomTarget: number;
+}
+
+function getSearchCatalog(): SearchEntry[] {
+  const list: SearchEntry[] = [
+    { name: 'Sun', label: 'Sun • Star', isBody: true, zoomTarget: 900 },
+    { name: 'Moon', label: 'Moon • Satellite', isBody: true, zoomTarget: 1600 },
+    { name: 'Mercury', label: 'Mercury • Planet', isBody: true, zoomTarget: 1200 },
+    { name: 'Venus', label: 'Venus • Planet', isBody: true, zoomTarget: 1200 },
+    { name: 'Mars', label: 'Mars • Planet', isBody: true, zoomTarget: 1400 },
+    { name: 'Jupiter', label: 'Jupiter • Planet', isBody: true, zoomTarget: 1600 },
+    { name: 'Saturn', label: 'Saturn • Planet', isBody: true, zoomTarget: 1800 }
+  ];
+  for (const s of NAMED_STARS) {
+    if (s.name) list.push({ name: s.name, label: `${s.name} • Star (Mag ${s.mag})`, ra: s.ra, dec: s.dec, zoomTarget: 850 });
+  }
+  for (const d of DEEP_SKY_OBJECTS) {
+    list.push({ name: `${d.name} (${d.commonName})`, label: `${d.name} • ${d.commonName} (${d.type})`, ra: d.ra, dec: d.dec, zoomTarget: 1500 });
+  }
+  return list;
+}
+
+const searchCatalog = getSearchCatalog();
+
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.trim().toLowerCase();
+  if (!q) {
+    searchResults.classList.add('hidden');
+    return;
+  }
+  const matches = searchCatalog.filter((item) => item.label.toLowerCase().includes(q)).slice(0, 8);
+  if (matches.length === 0) {
+    searchResults.classList.add('hidden');
+    return;
+  }
+  searchResults.innerHTML = '';
+  for (const m of matches) {
+    const div = document.createElement('div');
+    div.className = 'search-item';
+    div.textContent = m.label;
+    div.addEventListener('click', () => {
+      const jd = toJulianDate(new Date(state.simTime));
+      const lst = getLocalSiderealTime(jd, state.lon);
+      let ra = m.ra ?? 0;
+      let dec = m.dec ?? 0;
+      if (m.isBody) {
+        const body = getSolarSystemBodies(jd).find((b) => b.name === m.name);
+        if (body) {
+          ra = body.ra;
+          dec = body.dec;
+        }
+      }
+      const hz = raDecToAltAz(ra, dec, state.lat, lst);
+      state.centerAz = hz.az;
+      state.centerAlt = Math.max(-80, Math.min(88, hz.alt));
+      state.fovScale = m.zoomTarget;
+      state.selectedName = m.name;
+      searchInput.value = '';
+      searchResults.classList.add('hidden');
+    });
+    searchResults.appendChild(div);
+  }
+  searchResults.classList.remove('hidden');
+});
+// Screenshot & Share Tools
+document.getElementById('btn-shot')!.addEventListener('click', () => {
+  const link = document.createElement('a');
+  const dateStr = new Date(state.simTime).toISOString().slice(0, 10);
+  link.download = `planetarious-${dateStr}.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+document.getElementById('btn-share')!.addEventListener('click', async () => {
+  const url = new URL(window.location.href);
+  url.searchParams.set('lat', state.lat.toFixed(2));
+  url.searchParams.set('lon', state.lon.toFixed(2));
+  url.searchParams.set('az', state.centerAz.toFixed(1));
+  url.searchParams.set('alt', state.centerAlt.toFixed(1));
+  url.searchParams.set('scale', Math.round(state.fovScale).toString());
+  url.searchParams.set('t', Math.round(state.simTime).toString());
+  await navigator.clipboard.writeText(url.toString());
+  const btn = document.getElementById('btn-share')!;
+  btn.textContent = '✅ Link Copied!';
+  setTimeout(() => {
+    btn.textContent = '🔗 Share';
+  }, 2000);
+});
+
+// HUD Toggles & Location Inputs
+function bindToggle(id: string, key: 'showGrid' | 'showConstellations' | 'showDso' | 'showLabels' | 'showAtmosphere') {
   const btn = document.getElementById(id)!;
   btn.addEventListener('click', () => {
     state[key] = !state[key];
@@ -174,6 +285,7 @@ function bindToggle(id: string, key: 'showGrid' | 'showConstellations' | 'showLa
 }
 bindToggle('btn-grid', 'showGrid');
 bindToggle('btn-constellations', 'showConstellations');
+bindToggle('btn-dso', 'showDso');
 bindToggle('btn-labels', 'showLabels');
 bindToggle('btn-atmosphere', 'showAtmosphere');
 
@@ -204,11 +316,24 @@ document.getElementById('btn-now')!.addEventListener('click', () => {
 
 const inputLat = document.getElementById('input-lat') as HTMLInputElement;
 const inputLon = document.getElementById('input-lon') as HTMLInputElement;
+inputLat.value = String(state.lat);
+inputLon.value = String(state.lon);
+
 inputLat.addEventListener('change', () => {
   state.lat = Math.max(-90, Math.min(90, parseFloat(inputLat.value) || 0));
 });
 inputLon.addEventListener('change', () => {
   state.lon = Math.max(-180, Math.min(180, parseFloat(inputLon.value) || 0));
+});
+
+const presetSelect = document.getElementById('preset-locations') as HTMLSelectElement;
+presetSelect.addEventListener('change', () => {
+  if (!presetSelect.value) return;
+  const [latStr, lonStr] = presetSelect.value.split(',');
+  state.lat = parseFloat(latStr);
+  state.lon = parseFloat(lonStr);
+  inputLat.value = String(state.lat);
+  inputLon.value = String(state.lon);
 });
 
 document.getElementById('btn-gps')!.addEventListener('click', () => {
@@ -221,9 +346,34 @@ document.getElementById('btn-gps')!.addEventListener('click', () => {
   });
 });
 
+// Meteor Shower Timeline Helper
+function getNearestMeteorShower(date: Date) {
+  const year = date.getUTCFullYear();
+  let best = METEOR_SHOWERS[0];
+  let bestDiffDays = Infinity;
+  let bestPeakDate = new Date();
+
+  for (const shower of METEOR_SHOWERS) {
+    for (const y of [year - 1, year, year + 1]) {
+      const peak = new Date(Date.UTC(y, shower.peakMonth - 1, shower.peakDay, 2, 0, 0));
+      const diffDays = (peak.getTime() - date.getTime()) / 86400000;
+      if (Math.abs(diffDays) < Math.abs(bestDiffDays)) {
+        bestDiffDays = diffDays;
+        best = shower;
+        bestPeakDate = peak;
+      }
+    }
+  }
+  return { shower: best, diffDays: bestDiffDays, peakDate: bestPeakDate };
+}
 let lastFrame = performance.now();
 const clockEl = document.getElementById('clock-display')!;
 const fovBadgeEl = document.getElementById('fov-badge')!;
+const compassBadgeEl = document.getElementById('compass-badge')!;
+const twilightBadgeEl = document.getElementById('twilight-badge')!;
+const moonPanelEl = document.getElementById('moon-panel')!;
+const meteorPanelEl = document.getElementById('meteor-panel')!;
+let lastUiUpdate = 0;
 
 function render(now: number) {
   const dt = (now - lastFrame) / 1000;
@@ -239,36 +389,94 @@ function render(now: number) {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const zoomRatio = state.fovScale / DEFAULT_SCALE;
-
   const fovDeg = 2 * Math.atan(h / (2 * state.fovScale)) * (180 / Math.PI);
+
   fovBadgeEl.textContent = fovDeg >= 10 ? `FOV ${fovDeg.toFixed(1)}°` : `FOV ${fovDeg.toFixed(2)}°`;
+  compassBadgeEl.textContent = `🧭 ${getCompassDirection(state.centerAz)} (${Math.round(state.centerAz)}°) • Alt ${Math.round(state.centerAlt)}°`;
 
   const jd = toJulianDate(currentDate);
   const lst = getLocalSiderealTime(jd, state.lon);
   const bodies = getSolarSystemBodies(jd);
   const sun = bodies[0];
+  const moon = bodies[1];
   const sunAltAz = raDecToAltAz(sun.ra, sun.dec, state.lat, lst);
+  const moonAltAz = raDecToAltAz(moon.ra, moon.dec, state.lat, lst);
+  const moonPhase = getMoonPhase(jd);
+  const twilight = getTwilightStage(sunAltAz.alt);
+
+  twilightBadgeEl.textContent = `${twilight.icon} ${twilight.label}`;
+
+  if (now - lastUiUpdate > 250) {
+    lastUiUpdate = now;
+    moonPanelEl.innerHTML = `${moonPhase.emoji} <strong>${moonPhase.phaseName}</strong> (${moonPhase.illumination}% lit)<br>Age: ${moonPhase.ageDays.toFixed(1)}d • Alt ${moonAltAz.alt.toFixed(1)}° (${moonAltAz.alt > 0 ? 'Visible' : 'Below horizon'})`;
+
+    const nearest = getNearestMeteorShower(currentDate);
+    const absDays = Math.abs(nearest.diffDays);
+    const statusText = absDays < 2
+      ? `<span style="color:#4ade80;font-weight:700">ACTIVE PEAK NOW!</span>`
+      : nearest.diffDays > 0
+      ? `Peaks in ${nearest.diffDays.toFixed(0)} days`
+      : `Peaked ${absDays.toFixed(0)} days ago`;
+
+    meteorPanelEl.innerHTML = `🌠 <strong>${nearest.shower.name}</strong> (~${nearest.shower.zhr}/hr)<br>${statusText} • Source: ${nearest.shower.parentBody}<br><button id="btn-jump-shower" class="peak-btn">Jump to Peak Night</button>`;
+    document.getElementById('btn-jump-shower')?.addEventListener('click', () => {
+      state.simTime = nearest.peakDate.getTime();
+      const peakJd = toJulianDate(nearest.peakDate);
+      const peakLst = getLocalSiderealTime(peakJd, state.lon);
+      const radHz = raDecToAltAz(nearest.shower.ra, nearest.shower.dec, state.lat, peakLst);
+      state.centerAz = radHz.az;
+      state.centerAlt = Math.max(15, radHz.alt);
+    });
+  }
 
   const dayFactor = state.showAtmosphere
-    ? Math.max(0, Math.min(1, (sunAltAz.alt + 12) / 22))
+    ? Math.max(0, Math.min(1, (sunAltAz.alt + 18) / 24))
+    : 0;
+  const horizonGlow = state.showAtmosphere
+    ? Math.max(0, 1 - Math.abs(sunAltAz.alt + 4) / 10)
     : 0;
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  if (dayFactor > 0.05) {
-    const rTop = Math.round(4 + dayFactor * 24);
-    const gTop = Math.round(8 + dayFactor * 88);
-    const bTop = Math.round(18 + dayFactor * 175);
-    const rBot = Math.round(10 + dayFactor * 95);
-    const gBot = Math.round(16 + dayFactor * 145);
-    const bBot = Math.round(30 + dayFactor * 205);
+  if (dayFactor > 0.02) {
+    const rTop = Math.round(3 + Math.pow(dayFactor, 1.6) * 28);
+    const gTop = Math.round(6 + Math.pow(dayFactor, 1.4) * 95);
+    const bTop = Math.round(16 + Math.pow(dayFactor, 1.1) * 185);
+    const rBot = Math.round(8 + dayFactor * 95 + horizonGlow * 110);
+    const gBot = Math.round(14 + dayFactor * 145 + horizonGlow * 45);
+    const bBot = Math.round(28 + dayFactor * 205);
     grad.addColorStop(0, `rgb(${rTop}, ${gTop}, ${bTop})`);
-    grad.addColorStop(1, `rgb(${rBot}, ${gBot}, ${bBot})`);
+    grad.addColorStop(1, `rgb(${Math.min(255, rBot)}, ${Math.min(255, gBot)}, ${Math.min(255, bBot)})`);
   } else {
     grad.addColorStop(0, '#02040a');
-    grad.addColorStop(1, '#081020');
+    grad.addColorStop(1, '#070e1c');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
+
+  const starAlpha = Math.max(0.12, 1 - Math.pow(dayFactor, 0.8) * 0.9);
+  if (starAlpha > 0.45) {
+    ctx.strokeStyle = `rgba(148, 163, 184, ${0.06 * starAlpha})`;
+    ctx.lineWidth = Math.max(40, state.fovScale * 0.24);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    let mwStarted = false;
+    for (let ra = 0; ra <= 24; ra += 0.5) {
+      const dec = 62 * Math.sin(((ra - 18.5) / 24) * Math.PI * 2);
+      const hz = raDecToAltAz(ra, dec, state.lat, lst);
+      const p = projectSky(hz.az, hz.alt, state.centerAz, state.centerAlt, state.fovScale, w, h);
+      if (p.visible && hz.alt > -5) {
+        if (!mwStarted) {
+          ctx.moveTo(p.x, p.y);
+          mwStarted = true;
+        } else {
+          ctx.lineTo(p.x, p.y);
+        }
+      } else {
+        mwStarted = false;
+      }
+    }
+    ctx.stroke();
+  }
 
   if (state.showGrid) {
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
@@ -314,14 +522,12 @@ function render(now: number) {
       ctx.stroke();
     }
   }
-
   const magLimit = 4.6 + Math.log2(Math.max(1, zoomRatio)) * 0.65;
   const labelMagLimit = 2.3 + Math.log2(Math.max(1, zoomRatio)) * 0.75;
   const starSizeBoost = 1 + Math.log2(Math.max(1, zoomRatio)) * 0.22;
 
   const projectedNamed = new Map<string, { x: number; y: number; alt: number; az: number; star: Star }>();
   hitTargets = [];
-  const starAlpha = Math.max(0.15, 1 - dayFactor * 0.85);
 
   for (const star of allStars) {
     if (!star.name && star.mag > magLimit) continue;
@@ -376,6 +582,66 @@ function render(now: number) {
     }
   }
 
+  if (state.showDso) {
+    for (const dso of DEEP_SKY_OBJECTS) {
+      const hz = raDecToAltAz(dso.ra, dso.dec, state.lat, lst);
+      const p = projectSky(hz.az, hz.alt, state.centerAz, state.centerAlt, state.fovScale, w, h);
+      if (!p.visible) continue;
+
+      const labelTitle = `${dso.name} (${dso.commonName})`;
+      hitTargets.push({
+        name: labelTitle,
+        type: dso.type,
+        mag: dso.mag,
+        az: hz.az,
+        alt: hz.alt,
+        x: p.x,
+        y: p.y,
+        details: dso.description
+      });
+
+      if (hz.alt < -2 && state.showAtmosphere) continue;
+
+      const dsoRadius = Math.max(6, (dso.sizeArcmin / 60) * (state.fovScale / 57.3) * 0.5);
+      ctx.globalAlpha = Math.max(0.25, starAlpha);
+      ctx.strokeStyle = dso.type === 'Galaxy' ? '#f472b6' : dso.type === 'Nebula' ? '#34d399' : '#c084fc';
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, dsoRadius, dsoRadius * (dso.type === 'Galaxy' ? 0.6 : 1), 0.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (state.showLabels && (zoomRatio > 1.2 || dso.mag < 5.0)) {
+        ctx.fillStyle = '#e879f9';
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.fillText(`${dso.name} ${dso.commonName}`, p.x + dsoRadius + 5, p.y + 3);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const nearestShower = getNearestMeteorShower(currentDate);
+  if (Math.abs(nearestShower.diffDays) < 10) {
+    const radHz = raDecToAltAz(nearestShower.shower.ra, nearestShower.shower.dec, state.lat, lst);
+    const radP = projectSky(radHz.az, radHz.alt, state.centerAz, state.centerAlt, state.fovScale, w, h);
+    if (radP.visible && (radHz.alt > 0 || !state.showAtmosphere)) {
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.8)';
+      ctx.lineWidth = 1.2;
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+        ctx.beginPath();
+        ctx.moveTo(radP.x + Math.cos(a) * 5, radP.y + Math.sin(a) * 5);
+        ctx.lineTo(radP.x + Math.cos(a) * 14, radP.y + Math.sin(a) * 14);
+        ctx.stroke();
+      }
+      if (state.showLabels) {
+        ctx.fillStyle = '#fde047';
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.fillText(`🌠 ${nearestShower.shower.name} Radiant`, radP.x + 16, radP.y + 4);
+      }
+    }
+  }
+
   const bodyScale = Math.min(4.5, 1 + Math.log2(Math.max(1, zoomRatio)) * 0.55);
 
   for (const body of bodies) {
@@ -390,16 +656,36 @@ function render(now: number) {
       az: hz.az,
       alt: hz.alt,
       x: p.x,
-      y: p.y
+      y: p.y,
+      details: body.name === 'Moon'
+        ? `${moonPhase.phaseName} (${moonPhase.illumination}% illuminated) • ${body.description}`
+        : body.description
     });
 
     if (hz.alt < -2 && state.showAtmosphere) continue;
 
     const radius = body.radiusPx * bodyScale;
-    ctx.fillStyle = body.color;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-    ctx.fill();
+
+    if (body.name === 'Moon') {
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      const startAngle = moonPhase.isWaxing ? -Math.PI / 2 : Math.PI / 2;
+      const endAngle = moonPhase.isWaxing ? Math.PI / 2 : -Math.PI / 2;
+      ctx.arc(p.x, p.y, radius, startAngle, endAngle);
+      const terminatorWidth = Math.cos(moonPhase.phaseFraction * 2 * Math.PI) * radius;
+      ctx.ellipse(p.x, p.y, Math.abs(terminatorWidth), radius, 0, endAngle, startAngle, terminatorWidth > 0);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = body.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     if (body.name === 'Saturn' && zoomRatio > 1.8) {
       ctx.strokeStyle = 'rgba(253, 230, 138, 0.75)';
@@ -458,23 +744,32 @@ function render(now: number) {
     ctx.stroke();
   }
 
-  const cardinals = [
-    { label: 'N', az: 0 },
-    { label: 'NE', az: 45 },
-    { label: 'E', az: 90 },
-    { label: 'SE', az: 135 },
-    { label: 'S', az: 180 },
-    { label: 'SW', az: 225 },
-    { label: 'W', az: 270 },
-    { label: 'NW', az: 315 }
+  const compassPoints = [
+    { label: 'N', az: 0, major: true },
+    { label: 'NNE', az: 22.5, major: false },
+    { label: 'NE', az: 45, major: true },
+    { label: 'ENE', az: 67.5, major: false },
+    { label: 'E', az: 90, major: true },
+    { label: 'ESE', az: 112.5, major: false },
+    { label: 'SE', az: 135, major: true },
+    { label: 'SSE', az: 157.5, major: false },
+    { label: 'S', az: 180, major: true },
+    { label: 'SSW', az: 202.5, major: false },
+    { label: 'SW', az: 225, major: true },
+    { label: 'WSW', az: 247.5, major: false },
+    { label: 'W', az: 270, major: true },
+    { label: 'WNW', az: 292.5, major: false },
+    { label: 'NW', az: 315, major: true },
+    { label: 'NNW', az: 337.5, major: false }
   ];
 
-  ctx.fillStyle = '#38bdf8';
-  ctx.font = '700 13px system-ui, sans-serif';
-  for (const c of cardinals) {
+  for (const c of compassPoints) {
+    if (!c.major && zoomRatio < 1.3) continue;
     const p = projectSky(c.az, 1.5, state.centerAz, state.centerAlt, state.fovScale, w, h);
     if (p.visible && p.x > -50 && p.x < w + 50 && p.y > -50 && p.y < h + 50) {
-      ctx.fillText(c.label, p.x - 6, p.y);
+      ctx.fillStyle = c.major ? '#38bdf8' : 'rgba(125, 211, 252, 0.65)';
+      ctx.font = c.major ? '700 13px system-ui, sans-serif' : '600 10px system-ui, sans-serif';
+      ctx.fillText(c.label, p.x - 8, p.y);
     }
   }
 
@@ -482,9 +777,9 @@ function render(now: number) {
     const sel = hitTargets.find((t) => t.name === state.selectedName);
     if (sel) {
       ctx.strokeStyle = '#f43f5e';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(sel.x, sel.y, 14, 0, Math.PI * 2);
+      ctx.arc(sel.x, sel.y, 15, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
